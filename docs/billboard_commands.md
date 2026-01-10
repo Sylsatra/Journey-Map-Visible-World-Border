@@ -82,11 +82,23 @@ Same as above, but renders at five times the normal size (scale argument before 
 ```
 Creates a text billboard named **testSign** two blocks above the caller, visible for 10 seconds and showing “Hello World”.
 
-### Inline TTL syntax alternative
+### Use dynamic placeholders (player name + scoreboard)
 ```
-/jwbwp billboard text testSign ~ ~ ~2 @s ttl 10 Hello World
+/jwbwp billboard text scoreBoard01 ~ ~ ~ @p ttl 60 "&aTop scorer: ${name} (${score:points})"
 ```
-The billboard with text Hello World will last for 10 seconds
+Replaces `${name}` with the targeted player’s name and `${score:points}` with their `points` scoreboard value while keeping §-color codes via `&`.
+
+### Reference selectors inside text
+```
+/jwbwp billboard text teamPeek ~ ~ ~ @p ttl 60 "Nearby: ${e:@e[type=minecraft:zombie,sort=nearest]}"
+```
+Shows a comma-separated list of the nearest zombies (capped for readability) using the `${e:...}` placeholder plus any vanilla selector syntax.
+
+### Remove every billboard whose ID matches a pattern
+```
+/jwbwp billboard remove_all teamPeek @a
+```
+Sends the `remove_all` action to every player, deleting all billboard IDs that match the case-insensitive pattern `.*teamPeek.*` on the client.
 
 ---
 

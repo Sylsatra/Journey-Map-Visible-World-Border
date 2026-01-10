@@ -2,6 +2,7 @@ package com.sylsatra.jmvworldborder.server;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -29,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.selector.EntitySelector;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -36,6 +38,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Score;
+import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.event.CommandEvent;
@@ -292,27 +297,14 @@ public final class JmvMarkerManager {
                     name, pos, dim, players.size(), icon, colorArg, origin, persistent, announce, json);
 
             ResourceLocation dimRl = ctx.getSource().getLevel().dimension().location();
-            String bbId = "wp_" + buildId(name, pos, dim);
+            for (ServerPlayer target : players) {
+                JmvWbNetwork.sendToPlayer(target, new JmvWaypointActionS2CPacket(payloads, "create", announce));
+            }
+
+            String bbId = cssSafe(name);
             if (bbId.length() > 64) {
                 bbId = bbId.substring(0, 64);
             }
-            int bbArgb = 0xFF000000 | (rgb & 0xFFFFFF);
-            for (ServerPlayer target : players) {
-                JmvWbNetwork.sendToPlayer(target, new JmvWaypointActionS2CPacket(payloads, "create", announce));
-                sendBillboardPacket(target, JmvBillboardActionS2CPacket.upsertText(
-                        bbId,
-                        dimRl,
-                        pos.getX() + 0.5,
-                        pos.getY(),
-                        pos.getZ() + 0.5,
-                        name,
-                        bbArgb,
-                        1.0f,
-                        1.5f,
-                        0
-                ), true);
-            }
-
             rememberWaypoint(name, bbId, dimRl, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, rgb);
 
             if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
@@ -368,7 +360,10 @@ public final class JmvMarkerManager {
             String origin = parseOrigin(originArg);
 
             List<String> payloads = new java.util.ArrayList<>(entities.size());
-            List<BillboardPayload> billboardPayloads = new java.util.ArrayList<>(entities.size());
+            ResourceLocation lastDimRl = null;
+            double lastX = 0.0;
+            double lastY = 0.0;
+            double lastZ = 0.0;
             for (Entity entity : entities) {
                 if (!(entity.level() instanceof ServerLevel level)) {
                     continue;
@@ -376,12 +371,10 @@ public final class JmvMarkerManager {
                 BlockPos pos = entity.blockPosition();
                 String dim = level.dimension().location().toString();
                 payloads.add(buildCreatePayloadJson(name, pos, dim, rgb, icon, origin, persistent));
-                ResourceLocation dimRl = level.dimension().location();
-                String bbId = "wp_" + buildId(name, pos, dim);
-                if (bbId.length() > 64) {
-                    bbId = bbId.substring(0, 64);
-                }
-                billboardPayloads.add(new BillboardPayload(bbId, dimRl, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
+                lastDimRl = level.dimension().location();
+                lastX = pos.getX() + 0.5;
+                lastY = pos.getY();
+                lastZ = pos.getZ() + 0.5;
             }
             if (payloads.isEmpty()) {
                 throw EntityArgument.NO_ENTITIES_FOUND.create();
@@ -392,25 +385,14 @@ public final class JmvMarkerManager {
 
             for (ServerPlayer target : players) {
                 JmvWbNetwork.sendToPlayer(target, new JmvWaypointActionS2CPacket(payloads, "create", announce));
-                for (BillboardPayload payload : billboardPayloads) {
-                    sendBillboardPacket(target, JmvBillboardActionS2CPacket.upsertText(
-                            payload.id,
-                            payload.dimension,
-                            payload.x,
-                            payload.y,
-                            payload.z,
-                            name,
-                            0xFF000000 | (rgb & 0xFFFFFF),
-                            1.0f,
-                            1.5f,
-                            0
-                    ), true);
-                }
             }
 
-            if (!billboardPayloads.isEmpty()) {
-                BillboardPayload payload = billboardPayloads.get(billboardPayloads.size() - 1);
-                rememberWaypoint(name, payload.id, payload.dimension, payload.x, payload.y, payload.z, rgb);
+            if (lastDimRl != null) {
+                String bbId = cssSafe(name);
+                if (bbId.length() > 64) {
+                    bbId = bbId.substring(0, 64);
+                }
+                rememberWaypoint(name, bbId, lastDimRl, lastX, lastY, lastZ, rgb);
             }
 
             if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
@@ -463,6 +445,45 @@ public final class JmvMarkerManager {
         return root;
     }
 
+    private static int executeDeletePos(CommandContext<CommandSourceStack> ctx, boolean announce) throws CommandSyntaxException {
+        String name = StringArgumentType.getString(ctx, "wp_name");
+        LOGGER.info("[jmvwp] executeDeletePos ENTER name='{}' source='{}'", name, ctx.getSource().getTextName());
+
+        try {
+            Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "wp_players");
+            if (players.isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("No target players found (your <players> selector matched nobody)."));
+                return 0;
+            }
+
+            String origin = DEFAULT_ORIGIN;
+            String json = "{" 
+                    + "\"name\":\"" + escapeJson(name) + "\"," 
+                    + "\"origin\":\"" + escapeJson(origin) + "\"" 
+                    + "}";
+            List<String> payloads = Collections.singletonList(json);
+
+            LOGGER.info("[jmvwp] delete_pos name='{}' origin={} targets={} announce={} payload={}", name, origin, players.size(), announce, json);
+            for (ServerPlayer target : players) {
+                JmvWbNetwork.sendToPlayer(target, new JmvWaypointActionS2CPacket(payloads, "delete", announce));
+            }
+
+            LAST_WAYPOINTS.remove(name.toLowerCase(Locale.ROOT));
+
+            if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
+                invoker.sendSystemMessage(Component.literal("[jmvwp] Sent delete packet for '" + name + "' to " + players.size() + " player(s)."));
+            }
+            ctx.getSource().sendSuccess(() -> Component.literal("Deleted waypoint '" + name + "' for " + players.size() + " player(s)."), false);
+            return 1;
+        } catch (CommandSyntaxException e) {
+            LOGGER.error("[jmvwp] executeDeletePos CommandSyntaxException: {}", e.getMessage());
+            throw e;
+        } catch (Throwable t) {
+            LOGGER.error("[jmvwp] executeDeletePos unexpected error", t);
+            throw t;
+        }
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> buildBillboards() {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("billboard");
 
@@ -495,6 +516,24 @@ public final class JmvMarkerManager {
                                     }
                                     final int sentFinal = sentCount;
                                     ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard remove '" + id + "' to " + sentFinal + " player(s)."), false);
+                                    return sentFinal;
+                                }))));
+
+        root.then(Commands.literal("remove_all")
+                .then(Commands.argument("bb_name", StringArgumentType.word())
+                        .then(Commands.argument("bb_players", EntityArgument.players())
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "bb_name");
+                                    String pattern = "(?i).*" + java.util.regex.Pattern.quote(name) + ".*";
+                                    Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "bb_players");
+                                    int sentCount = 0;
+                                    for (ServerPlayer target : players) {
+                                        if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.removeMatching(pattern), false)) {
+                                            sentCount++;
+                                        }
+                                    }
+                                    final int sentFinal = sentCount;
+                                    ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard remove_all '" + name + "' to " + sentFinal + " player(s)."), false);
                                     return sentFinal;
                                 }))));
 
@@ -629,13 +668,14 @@ public final class JmvMarkerManager {
         ResourceLocation dim = ctx.getSource().getLevel().dimension().location();
         int sent = 0;
         for (ServerPlayer target : players) {
+            String expanded = expandBillboardText(textParsed, ctx.getSource(), target);
             if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.upsertText(
                     id,
                     dim,
                     pos.x,
                     pos.y,
                     pos.z,
-                    textParsed,
+                    expanded,
                     0xFFFFFFFF,
                     scale,
                     1.5f,
@@ -701,13 +741,14 @@ public final class JmvMarkerManager {
 
         int sent = 0;
         for (ServerPlayer target : players) {
+            String expanded = expandBillboardText(textParsed, ctx.getSource(), target);
             if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.upsertText(
                     record.billboardId,
                     record.dimension,
                     record.x,
                     record.y,
                     record.z,
-                    textParsed,
+                    expanded,
                     record.argb,
                     scale,
                     1.5f,
@@ -820,6 +861,105 @@ public final class JmvMarkerManager {
         return true;
     }
 
+    private static String expandBillboardText(String template, CommandSourceStack commandSource, ServerPlayer target) {
+        if (template == null) {
+            return "";
+        }
+
+        String out = template;
+        out = out.replaceAll("(?i)&([0-9a-fk-or])", "\u00A7$1");
+
+        if (target != null) {
+            out = out.replace("${name}", target.getGameProfile().getName());
+            out = out.replace("${uuid}", target.getUUID().toString());
+        }
+
+        CommandSourceStack evalSource = commandSource;
+        try {
+            if (target != null) {
+                evalSource = target.createCommandSourceStack();
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            java.util.regex.Pattern pScore = java.util.regex.Pattern.compile("\\$\\{score:([^}]{1,64})\\}");
+            java.util.regex.Matcher mScore = pScore.matcher(out);
+            StringBuffer sbScore = new StringBuffer();
+            int replaced = 0;
+            while (mScore.find() && replaced < 32) {
+                String objectiveName = mScore.group(1);
+                String replacement = "0";
+                try {
+                    if (evalSource != null && evalSource.getServer() != null && target != null) {
+                        Scoreboard board = evalSource.getServer().getScoreboard();
+                        Objective obj = board.getObjective(objectiveName);
+                        if (obj != null) {
+                            Score score = board.getOrCreatePlayerScore(target.getScoreboardName(), obj);
+                            replacement = Integer.toString(score.getScore());
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                mScore.appendReplacement(sbScore, java.util.regex.Matcher.quoteReplacement(replacement));
+                replaced++;
+            }
+            mScore.appendTail(sbScore);
+            out = sbScore.toString();
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            java.util.regex.Pattern pEnt = java.util.regex.Pattern.compile("\\$\\{e:([^}]{1,200})\\}");
+            java.util.regex.Matcher mEnt = pEnt.matcher(out);
+            StringBuffer sbEnt = new StringBuffer();
+            int replaced = 0;
+            while (mEnt.find() && replaced < 16) {
+                String selectorText = mEnt.group(1);
+                String replacement = "";
+                try {
+                    EntitySelector selector = EntityArgument.entities().parse(new StringReader(selectorText));
+                    Collection<? extends Entity> entities = selector.findEntities(evalSource);
+                    StringBuilder names = new StringBuilder();
+                    int count = 0;
+                    for (Entity e : entities) {
+                        if (count >= 10) {
+                            if (names.length() > 0) {
+                                names.append(", ");
+                            }
+                            names.append("...");
+                            break;
+                        }
+                        String n = e.getName().getString();
+                        if (n.length() > 64) {
+                            n = n.substring(0, 64);
+                        }
+                        if (names.length() > 0) {
+                            names.append(", ");
+                        }
+                        names.append(n);
+                        count++;
+                    }
+                    replacement = names.toString();
+                } catch (Throwable ignored) {
+                }
+                if (replacement.length() > 256) {
+                    replacement = replacement.substring(0, 256);
+                }
+                mEnt.appendReplacement(sbEnt, java.util.regex.Matcher.quoteReplacement(replacement));
+                replaced++;
+            }
+            mEnt.appendTail(sbEnt);
+            out = sbEnt.toString();
+        } catch (Throwable ignored) {
+        }
+
+        if (out.length() > 512) {
+            out = out.substring(0, 512);
+        }
+        return out;
+    }
+
     private static boolean canSendBillboardPacket(ServerPlayer target) {
         if (target == null) {
             return false;
@@ -882,73 +1022,6 @@ public final class JmvMarkerManager {
             this.y = y;
             this.z = z;
             this.argb = 0xFF000000 | (rgb & 0xFFFFFF);
-        }
-    }
-
-    private static int executeDeletePos(CommandContext<CommandSourceStack> ctx, boolean announce) throws CommandSyntaxException {
-        String name = StringArgumentType.getString(ctx, "wp_name");
-        LOGGER.info("[jmvwp] executeDeletePos ENTER name='{}' source='{}'", name, ctx.getSource().getTextName());
-
-        try {
-            BlockPos pos = null;
-            try {
-                Vec3 vec = Vec3Argument.getVec3(ctx, "wp_pos");
-                pos = BlockPos.containing(vec);
-            } catch (Throwable ignored) {
-            }
-            Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "wp_players");
-            if (players.isEmpty()) {
-                ctx.getSource().sendFailure(Component.literal("No target players found (your <players> selector matched nobody)."));
-                return 0;
-            }
-
-            String origin = DEFAULT_ORIGIN;
-
-            if (pos != null) {
-                ResourceLocation dim = ctx.getSource().getLevel().dimension().location();
-                String id = buildId(name, pos, dim.toString());
-                String json = "{"
-                        + "\"id\":\"" + escapeJson(id) + "\","
-                        + "\"name\":\"" + escapeJson(name) + "\","
-                        + "\"origin\":\"" + escapeJson(origin) + "\","
-                        + "\"x\":" + pos.getX() + ","
-                        + "\"y\":" + pos.getY() + ","
-                        + "\"z\":" + pos.getZ() + ","
-                        + "\"dim\":\"" + escapeJson(dim.toString()) + "\"" + "}";
-                List<String> payloads = Collections.singletonList(json);
-
-                LOGGER.info("[jmvwp] delete_pos name='{}' pos={} dim={} id={} origin={} targets={} announce={} payload={}", name, pos, dim, id, origin, players.size(), announce, json);
-                for (ServerPlayer target : players) {
-                    JmvWbNetwork.sendToPlayer(target, new JmvWaypointActionS2CPacket(payloads, "delete", announce));
-                }
-            } else {
-                for (ServerPlayer target : players) {
-                    BlockPos hintPos = target.blockPosition();
-                    String dim = target.level().dimension().location().toString();
-                    String json = "{"
-                            + "\"name\":\"" + escapeJson(name) + "\","
-                            + "\"origin\":\"" + escapeJson(origin) + "\","
-                            + "\"x\":" + hintPos.getX() + ","
-                            + "\"y\":" + hintPos.getY() + ","
-                            + "\"z\":" + hintPos.getZ() + ","
-                            + "\"dim\":\"" + escapeJson(dim) + "\"" + "}";
-                    List<String> payloads = Collections.singletonList(json);
-                    LOGGER.info("[jmvwp] delete_pos name='{}' pos=<auto:{}> dim={} origin={} target='{}' announce={} payload={}", name, hintPos, dim, origin, target.getGameProfile().getName(), announce, json);
-                    JmvWbNetwork.sendToPlayer(target, new JmvWaypointActionS2CPacket(payloads, "delete", announce));
-                }
-            }
-
-            if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
-                invoker.sendSystemMessage(Component.literal("[jmvwp] Sent delete packet for '" + name + "' to " + players.size() + " player(s)."));
-            }
-            ctx.getSource().sendSuccess(() -> Component.literal("Deleted waypoint '" + name + "' for " + players.size() + " player(s)."), false);
-            return 1;
-        } catch (CommandSyntaxException e) {
-            LOGGER.error("[jmvwp] executeDeletePos CommandSyntaxException: {}", e.getMessage());
-            throw e;
-        } catch (Throwable t) {
-            LOGGER.error("[jmvwp] executeDeletePos unexpected error", t);
-            throw t;
         }
     }
 

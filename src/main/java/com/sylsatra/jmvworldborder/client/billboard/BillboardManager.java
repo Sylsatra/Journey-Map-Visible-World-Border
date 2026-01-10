@@ -49,6 +49,30 @@ public final class BillboardManager {
             }
             return;
         }
+        if (msg.getAction() == JmvBillboardActionS2CPacket.Action.REMOVE_MATCHING) {
+            String patternText = msg.getId();
+            if (patternText == null || patternText.isBlank()) {
+                return;
+            }
+            java.util.regex.Pattern pattern;
+            try {
+                pattern = java.util.regex.Pattern.compile(patternText);
+            } catch (Throwable ignored) {
+                return;
+            }
+            if (BILLBOARDS.isEmpty()) {
+                return;
+            }
+            for (String id : new ArrayList<>(BILLBOARDS.keySet())) {
+                try {
+                    if (id != null && pattern.matcher(id).matches()) {
+                        BILLBOARDS.remove(id);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return;
+        }
         if (msg.getAction() != JmvBillboardActionS2CPacket.Action.UPSERT) {
             return;
         }

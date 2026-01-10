@@ -10,6 +10,7 @@ public final class JmvBillboardActionS2CPacket {
     public enum Action {
         UPSERT,
         REMOVE,
+        REMOVE_MATCHING,
         CLEAR
     }
 
@@ -21,6 +22,7 @@ public final class JmvBillboardActionS2CPacket {
     private static final int MAX_ID_LEN = 64;
     private static final int MAX_TEXT_LEN = 512;
     private static final int MAX_RL_LEN = 256;
+    private static final int MAX_PATTERN_LEN = 256;
 
     private final Action action;
 
@@ -77,6 +79,10 @@ public final class JmvBillboardActionS2CPacket {
         return new JmvBillboardActionS2CPacket(Action.REMOVE, id, null, 0, 0, 0, null, null, null, 0, 0, 0, 0);
     }
 
+    public static JmvBillboardActionS2CPacket removeMatching(String pattern) {
+        return new JmvBillboardActionS2CPacket(Action.REMOVE_MATCHING, pattern, null, 0, 0, 0, null, null, null, 0, 0, 0, 0);
+    }
+
     public static JmvBillboardActionS2CPacket clear() {
         return new JmvBillboardActionS2CPacket(Action.CLEAR, null, null, 0, 0, 0, null, null, null, 0, 0, 0, 0);
     }
@@ -85,6 +91,10 @@ public final class JmvBillboardActionS2CPacket {
         buf.writeEnum(msg.action);
         if (msg.action == Action.REMOVE) {
             buf.writeUtf(msg.id, MAX_ID_LEN);
+            return;
+        }
+        if (msg.action == Action.REMOVE_MATCHING) {
+            buf.writeUtf(msg.id != null ? msg.id : "", MAX_PATTERN_LEN);
             return;
         }
         if (msg.action == Action.CLEAR) {
@@ -113,6 +123,10 @@ public final class JmvBillboardActionS2CPacket {
         if (action == Action.REMOVE) {
             String id = buf.readUtf(MAX_ID_LEN);
             return remove(id);
+        }
+        if (action == Action.REMOVE_MATCHING) {
+            String pattern = buf.readUtf(MAX_PATTERN_LEN);
+            return removeMatching(pattern);
         }
         if (action == Action.CLEAR) {
             return clear();
