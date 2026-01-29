@@ -13,25 +13,21 @@ JourneyMap Visible World Border (JMVWB) is a Minecraft 1.20.1 Forge mod that ext
   - `/jwbwp create_entity` snapshots entities (e.g., wolves) into waypoints and broadcasts them to selected players.
   - `/jwbwp delete_pos` removes waypoints either by exact coordinates or, when no coordinates are provided, **all** matching names/origins per recipient.
 - **Billboard overlays**
-  - `/jwbwp billboard texture` and `/jwbwp billboard text` spawn free-floating billboards at any coordinates with optional TTLs and up to 5× scale adjustment.
+  - `/jwbwp billboard texture` and `/jwbwp billboard text` spawn free-floating billboards at any coordinates with optional TTLs and up to 1024× scale adjustment.
   - `/jwbwp billboard waypoint ...` attaches billboards to previously created waypoints.
   - Text billboards support regex-powered templating: color codes via `&`, `${name}` / `${uuid}`, scoreboard lookups `${score:objective}`, and selector dumps `${e:@e[...]}`.
   - Supports both `journeymap:`, vanilla `minecraft:` texture paths and any other mod, but the texture should be smaller than 256x256.
   - Rendered with see-through depth settings so the billboard remains visible through walls (including shader/culling setups).
   - Deletion tools include `/jwbwp billboard remove` for single IDs and `/jwbwp billboard remove_all <pattern>` to nuke every matching ID via regex.
-- **Safe command aliases**
-  - Players issue commands with `/jwbwp ...` to avoid JourneyMap’s `/jm` interception.
-  - Dedicated-server console (and server-side command blocks) should use `/jwbwp_server ...`.
 - **JourneyMap integration**
   - Waypoint packets use JourneyMap’s JSON schema so client HUD/minimap refresh automatically.
-  - Billboard packets rate-limit per-player to avoid spamming or packet drops.
 
 > For a detailed list of command combinations, see [`docs/billboard_commands.md`](docs/billboard_commands.md).
 
 ## Requirements
 
 - Minecraft **1.20.1**
-- Forge **47.4.0** to **47.4.10** (higher version not tested)
+- Forge **47.4.0** to **47.4.13** (higher version not tested)
 - JourneyMap 1.20.1 (both client and server need the same version for shared waypoints)
 - Java 17+ for running; Java 21+ to build (per Gradle toolchain)
 
@@ -95,7 +91,6 @@ Refer to the [billboard command guide](docs/billboard_commands.md) for more cura
 
 - **Commands rejected by client**: Always use `/jwbwp` instead of `/jm*` so JourneyMap doesn’t intercept the packet. From the server console use `/jwbwp_server`.
 - **Waypoints not appearing**: Ensure the server sends packets to players that actually have JourneyMap installed. Check server logs for `[jmvwp]` entries to confirm command execution.
-- **Billboards hidden behind walls**: The render handler mirrors JourneyMap’s see-through overlay, but shader packs may need a full reload (`F3 + T`). Verify that `BillboardManager.enabled` is true in client logs.
 - **Textures missing**: Confirm the resource location exists. For vanilla animated items (compass/clock) the mod automatically maps to their frame textures (`compass_00.png`).
 
 ## Contributing
