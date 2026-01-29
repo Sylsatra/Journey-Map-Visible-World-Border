@@ -27,10 +27,6 @@ public final class JmvWaypointClientHandler {
 
         try {
             Journeymap.getLogger().info("[jmvwp] Received waypoint action '{}' payloadCount={} announce={}", action, waypointJsons.size(), announce);
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.gui != null) {
-                mc.gui.getChat().addMessage(Component.literal("[jmvwp] Received action='" + action + "' payloads=" + waypointJsons.size() + " announce=" + announce));
-            }
         } catch (Throwable ignored) {
         }
 
@@ -39,28 +35,32 @@ public final class JmvWaypointClientHandler {
         try {
             if ("create".equalsIgnoreCase(action)) {
                 for (String waypointJson : waypointJsons) {
-                    Waypoint clientWaypoint = Waypoint.fromString(waypointJson);
-                    String iconString = extractString(waypointJson, "icon");
-                    if (iconString != null) {
-                        ResourceLocation icon = ResourceLocation.tryParse(iconString);
-                        if (icon != null) {
-                            try {
-                                Minecraft mc = Minecraft.getInstance();
-                                boolean exists = mc != null && mc.getResourceManager() != null && mc.getResourceManager().getResource(icon).isPresent();
-                                if (exists) {
-                                    clientWaypoint.setIcon(icon);
+                    try {
+                        Waypoint clientWaypoint = Waypoint.fromString(waypointJson);
+                        String iconString = extractString(waypointJson, "icon");
+                        if (iconString != null) {
+                            ResourceLocation icon = ResourceLocation.tryParse(iconString);
+                            if (icon != null) {
+                                try {
+                                    Minecraft mc = Minecraft.getInstance();
+                                    boolean exists = mc != null && mc.getResourceManager() != null && mc.getResourceManager().getResource(icon).isPresent();
+                                    if (exists) {
+                                        clientWaypoint.setIcon(icon);
+                                    }
+                                } catch (Throwable ignored) {
                                 }
-                            } catch (Throwable ignored) {
                             }
                         }
+                        if (clientWaypoint.getIcon() != null && "waypoint-normal.png".equals(clientWaypoint.getIcon().getPath())) {
+                            clientWaypoint.setIcon(TextureCache.Waypoint);
+                        }
+                        if (Waypoint.Origin.EXTERNAL_FORCE.getValue().equals(clientWaypoint.getOrigin())) {
+                            clientWaypoint.setPersistent(false);
+                        }
+                        WaypointStore.INSTANCE.save(clientWaypoint, false);
+                    } catch (Throwable t) {
+                        Journeymap.getLogger().error("[jmvwp] Failed to process/save waypoint JSON: " + waypointJson, t);
                     }
-                    if (clientWaypoint.getIcon() != null && "waypoint-normal.png".equals(clientWaypoint.getIcon().getPath())) {
-                        clientWaypoint.setIcon(TextureCache.Waypoint);
-                    }
-                    if (Waypoint.Origin.EXTERNAL_FORCE.getValue().equals(clientWaypoint.getOrigin())) {
-                        clientWaypoint.setPersistent(false);
-                    }
-                    WaypointStore.INSTANCE.save(clientWaypoint, true);
                 }
                 Fullscreen.state().requireRefresh();
                 MiniMap.state().requireRefresh();

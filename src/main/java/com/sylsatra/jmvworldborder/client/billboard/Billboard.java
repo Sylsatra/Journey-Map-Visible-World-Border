@@ -26,6 +26,9 @@ public final class Billboard {
     public final List<String> cachedLines;
     public final int cachedMaxLineWidth;
 
+    public final int texWidth;
+    public final int texHeight;
+
     public Billboard(String id,
                      ResourceLocation dimension,
                      double x,
@@ -40,7 +43,9 @@ public final class Billboard {
                      long expiresAtMs,
                      long lastUpdateMs,
                      List<String> cachedLines,
-                     int cachedMaxLineWidth) {
+                     int cachedMaxLineWidth,
+                     int texWidth,
+                     int texHeight) {
         this.id = id;
         this.dimension = dimension;
         this.x = x;
@@ -56,5 +61,7 @@ public final class Billboard {
         this.lastUpdateMs = lastUpdateMs;
         this.cachedLines = cachedLines;
         this.cachedMaxLineWidth = cachedMaxLineWidth;
+        this.texWidth = texWidth;
+        this.texHeight = texHeight;
     }
 }

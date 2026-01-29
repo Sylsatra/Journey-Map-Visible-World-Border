@@ -23,8 +23,8 @@ public final class BillboardManager {
 
     public static int maxTextChars = 512;
     public static int maxTextLines = 16;
-    public static int maxTextureWidth = 256;
-    public static int maxTextureHeight = 256;
+    public static int maxTextureWidth = 4096;
+    public static int maxTextureHeight = 4096;
 
     private static final long MIN_UPDATE_INTERVAL_MS = 50;
     private static final int MAX_TOTAL_BILLBOARDS = 2000;
@@ -145,6 +145,16 @@ public final class BillboardManager {
             maxLineWidth = cache.maxWidth;
         }
 
+        int texW = -1;
+        int texH = -1;
+        if (kind == Billboard.Kind.TEXTURE && texture != null) {
+            TextureCheck check = TEXTURE_CHECK_CACHE.get(texture);
+            if (check != null && check.allowed) {
+                texW = check.width;
+                texH = check.height;
+            }
+        }
+
         Billboard bb = new Billboard(
                 id,
                 dim,
@@ -160,7 +170,9 @@ public final class BillboardManager {
                 expiresAtMs,
                 now,
                 lines,
-                maxLineWidth
+                maxLineWidth,
+                texW,
+                texH
         );
 
         if (BILLBOARDS.size() >= MAX_TOTAL_BILLBOARDS && !BILLBOARDS.containsKey(id)) {

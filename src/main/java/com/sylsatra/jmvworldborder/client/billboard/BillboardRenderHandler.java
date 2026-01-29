@@ -165,7 +165,18 @@ public final class BillboardRenderHandler {
 
         VertexConsumer vc = buffers.getBuffer(RenderType.textSeeThrough(texture));
 
-        float half = 8.0f;
+        float halfW = 8.0f;
+        float halfH = 8.0f;
+
+        if (bb.texWidth > 0 && bb.texHeight > 0) {
+            if (bb.texWidth >= bb.texHeight) {
+                float ratio = (float) bb.texHeight / (float) bb.texWidth;
+                halfH = 8.0f * ratio;
+            } else {
+                float ratio = (float) bb.texWidth / (float) bb.texHeight;
+                halfW = 8.0f * ratio;
+            }
+        }
 
         int a = (bb.argb >>> 24) & 0xFF;
         int r = (bb.argb >>> 16) & 0xFF;
@@ -176,10 +187,10 @@ public final class BillboardRenderHandler {
 
         int light = LightTexture.FULL_BRIGHT;
 
-        vc.vertex(mat, -half, -half, 0.0f).color(r, g, b, a).uv(0.0f, 1.0f).uv2(light).endVertex();
-        vc.vertex(mat, -half, half, 0.0f).color(r, g, b, a).uv(0.0f, 0.0f).uv2(light).endVertex();
-        vc.vertex(mat, half, half, 0.0f).color(r, g, b, a).uv(1.0f, 0.0f).uv2(light).endVertex();
-        vc.vertex(mat, half, -half, 0.0f).color(r, g, b, a).uv(1.0f, 1.0f).uv2(light).endVertex();
+        vc.vertex(mat, -halfW, -halfH, 0.0f).color(r, g, b, a).uv(0.0f, 0.0f).uv2(light).endVertex();
+        vc.vertex(mat, -halfW, halfH, 0.0f).color(r, g, b, a).uv(0.0f, 1.0f).uv2(light).endVertex();
+        vc.vertex(mat, halfW, halfH, 0.0f).color(r, g, b, a).uv(1.0f, 1.0f).uv2(light).endVertex();
+        vc.vertex(mat, halfW, -halfH, 0.0f).color(r, g, b, a).uv(1.0f, 0.0f).uv2(light).endVertex();
     }
 
     private static final class Candidate {

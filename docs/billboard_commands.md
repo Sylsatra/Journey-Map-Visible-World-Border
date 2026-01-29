@@ -14,7 +14,7 @@ Creates waypoint **WolfHome** at the specified coordinates and sends it to all p
 
 ### Create a waypoint with optional icon/color/origin/persistence
 ```
-/jwbwp create_pos WolfHome 128 70 -32 @a "journeymap:ui/img/marker-chevron-32.png" #00ffcc nether true true
+/jwbwp create_pos WolfHome 128 70 -32 @a "journeymap:ui/img/marker-chevron-32.png" 00ffcc nether true true
 ```
 Order after `<players>` is: `wp_icon`, `wp_color`, `wp_origin`, `wp_persistent`, `wp_announce`. This example uses a custom icon, teal color, origin `nether`, marks it persistent, and announces creation to the recipients.
 
@@ -93,6 +93,12 @@ Replaces `${name}` with the targeted player’s name and `${score:points}` with 
 /jwbwp billboard text teamPeek ~ ~ ~ @p ttl 60 "Nearby: ${e:@e[type=minecraft:zombie,sort=nearest]}"
 ```
 Shows a comma-separated list of the nearest zombies (capped for readability) using the `${e:...}` placeholder plus any vanilla selector syntax.
+
+### Using Color Codes with Dynamic Data
+```
+/jwbwp billboard text ~ ~ ~ @a "&cHealth: &e${score:Health of @p}"
+```
+You can use standard Minecraft color codes (`&c`, `&e`, etc.) to format text. This example displays "Health:" in red and the dynamic score value in yellow.
 
 ### Remove every billboard whose ID matches a pattern
 ```

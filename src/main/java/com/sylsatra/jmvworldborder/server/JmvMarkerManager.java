@@ -18,7 +18,7 @@ import com.sylsatra.jmvworldborder.JmvWorldBorderMod;
 import com.sylsatra.jmvworldborder.network.JmvWbNetwork;
 import com.sylsatra.jmvworldborder.network.packet.JmvBillboardActionS2CPacket;
 import com.sylsatra.jmvworldborder.network.packet.JmvWaypointActionS2CPacket;
-import java.awt.Color;
+
 import java.util.Map;
 import java.util.UUID;
 import java.util.Collection;
@@ -43,6 +43,15 @@ import net.minecraft.world.scores.Score;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.commands.arguments.NbtPathArgument;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NumericTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.storage.CommandStorage;
 import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.ServerChatEvent;
@@ -266,6 +275,8 @@ public final class JmvMarkerManager {
         pos.then(players);
         name.then(pos);
         root.then(name);
+        
+        root.then(pos);
 
         root.then(buildCreatePosKeywordBranch());
 
@@ -273,7 +284,11 @@ public final class JmvMarkerManager {
     }
 
     private static int executeCreatePos(CommandContext<CommandSourceStack> ctx, String iconArg, String colorArg, String originArg, boolean persistent, boolean announce) throws CommandSyntaxException {
-        String name = StringArgumentType.getString(ctx, "wp_name");
+        String name = null;
+        try {
+            name = StringArgumentType.getString(ctx, "wp_name");
+        } catch (IllegalArgumentException ignored) {
+        }
         LOGGER.info("[jmvwp] executeCreatePos ENTER name='{}' source='{}'", name, ctx.getSource().getTextName());
 
         try {
@@ -286,6 +301,11 @@ public final class JmvMarkerManager {
             Vec3 vec = Vec3Argument.getVec3(ctx, "wp_pos");
             BlockPos pos = BlockPos.containing(vec);
             String dim = ctx.getSource().getLevel().dimension().location().toString();
+
+            if (name == null || name.isBlank()) {
+                name = String.format(Locale.ROOT, "[%d,%d,%d]", pos.getX(), pos.getY(), pos.getZ());
+            }
+            final String finalName = name;
 
             int rgb = colorArg != null ? parseRgb(colorArg, DEFAULT_COLOR) : DEFAULT_COLOR;
             String icon = iconArg != null ? parseIcon(iconArg, DEFAULT_ICON) : DEFAULT_ICON;
@@ -307,10 +327,8 @@ public final class JmvMarkerManager {
             }
             rememberWaypoint(name, bbId, dimRl, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, rgb);
 
-            if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
-                invoker.sendSystemMessage(Component.literal("[jmvwp] Sent create packet for '" + name + "' to " + players.size() + " player(s)."));
-            }
-            ctx.getSource().sendSuccess(() -> Component.literal("Created waypoint '" + name + "' for " + players.size() + " player(s)."), false);
+
+            ctx.getSource().sendSuccess(() -> Component.literal("Created waypoint '" + finalName + "' for " + players.size() + " player(s)."), false);
             return 1;
         } catch (CommandSyntaxException e) {
             LOGGER.error("[jmvwp] executeCreatePos CommandSyntaxException: {}", e.getMessage());
@@ -335,13 +353,20 @@ public final class JmvMarkerManager {
         entities.then(players);
         name.then(entities);
         root.then(name);
+        
+        root.then(entities);
+
         root.then(buildCreateEntityKeywordBranch());
 
         return root;
     }
 
     private static int executeCreateEntity(CommandContext<CommandSourceStack> ctx, String iconArg, String colorArg, String originArg, boolean persistent, boolean announce) throws CommandSyntaxException {
-        String name = StringArgumentType.getString(ctx, "wp_name");
+        String name = null;
+        try {
+            name = StringArgumentType.getString(ctx, "wp_name");
+        } catch (IllegalArgumentException ignored) {
+        }
         LOGGER.info("[jmvwp] executeCreateEntity ENTER name='{}' source='{}'", name, ctx.getSource().getTextName());
 
         try {
@@ -370,7 +395,11 @@ public final class JmvMarkerManager {
                 }
                 BlockPos pos = entity.blockPosition();
                 String dim = level.dimension().location().toString();
-                payloads.add(buildCreatePayloadJson(name, pos, dim, rgb, icon, origin, persistent));
+                String eName = name;
+                if (eName == null || eName.isBlank()) {
+                    eName = "[" + entity.getDisplayName().getString() + "]";
+                }
+                payloads.add(buildCreatePayloadJson(eName, pos, dim, rgb, icon, origin, persistent));
                 lastDimRl = level.dimension().location();
                 lastX = pos.getX() + 0.5;
                 lastY = pos.getY();
@@ -388,16 +417,15 @@ public final class JmvMarkerManager {
             }
 
             if (lastDimRl != null) {
-                String bbId = cssSafe(name);
+                String usedName = name != null ? name : "Entities";
+                String bbId = cssSafe(usedName);
                 if (bbId.length() > 64) {
                     bbId = bbId.substring(0, 64);
                 }
-                rememberWaypoint(name, bbId, lastDimRl, lastX, lastY, lastZ, rgb);
+                rememberWaypoint(usedName, bbId, lastDimRl, lastX, lastY, lastZ, rgb);
             }
 
-            if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
-                invoker.sendSystemMessage(Component.literal("[jmvwp] Sent create packet for '" + name + "' (" + payloads.size() + " waypoint(s)) to " + players.size() + " player(s)."));
-            }
+
             int count = payloads.size();
             ctx.getSource().sendSuccess(() -> Component.literal("Created " + count + " waypoint(s) for " + players.size() + " player(s)."), false);
             return count;
@@ -470,9 +498,7 @@ public final class JmvMarkerManager {
 
             LAST_WAYPOINTS.remove(name.toLowerCase(Locale.ROOT));
 
-            if (ctx.getSource().getEntity() instanceof ServerPlayer invoker) {
-                invoker.sendSystemMessage(Component.literal("[jmvwp] Sent delete packet for '" + name + "' to " + players.size() + " player(s)."));
-            }
+
             ctx.getSource().sendSuccess(() -> Component.literal("Deleted waypoint '" + name + "' for " + players.size() + " player(s)."), false);
             return 1;
         } catch (CommandSyntaxException e) {
@@ -493,7 +519,7 @@ public final class JmvMarkerManager {
                             Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "bb_players");
                             int sentCount = 0;
                             for (ServerPlayer target : players) {
-                                if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.clear(), false)) {
+                                if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.clear(), true)) {
                                     sentCount++;
                                 }
                             }
@@ -507,15 +533,16 @@ public final class JmvMarkerManager {
                         .then(Commands.argument("bb_players", EntityArgument.players())
                                 .executes(ctx -> {
                                     String id = StringArgumentType.getString(ctx, "bb_id");
+                                    String pattern = "^" + java.util.regex.Pattern.quote(id) + "(_\\[.*\\])?$";
                                     Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "bb_players");
                                     int sentCount = 0;
                                     for (ServerPlayer target : players) {
-                                        if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.remove(id), false)) {
+                                        if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.removeMatching(pattern), true)) {
                                             sentCount++;
                                         }
                                     }
                                     final int sentFinal = sentCount;
-                                    ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard remove '" + id + "' to " + sentFinal + " player(s)."), false);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard remove matching '" + id + "' to " + sentFinal + " player(s)."), false);
                                     return sentFinal;
                                 }))));
 
@@ -528,7 +555,7 @@ public final class JmvMarkerManager {
                                     Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "bb_players");
                                     int sentCount = 0;
                                     for (ServerPlayer target : players) {
-                                        if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.removeMatching(pattern), false)) {
+                                        if (sendBillboardPacket(target, JmvBillboardActionS2CPacket.removeMatching(pattern), true)) {
                                             sentCount++;
                                         }
                                     }
@@ -538,20 +565,22 @@ public final class JmvMarkerManager {
                                 }))));
 
         root.then(Commands.literal("text")
-                .then(buildBillboardTextIdBranch()));
+                .then(buildBillboardTextIdBranch())
+                .then(buildBillboardTextChain()));
 
         root.then(Commands.literal("texture")
-                .then(buildBillboardTextureIdBranch()));
+                .then(buildBillboardTextureIdBranch())
+                .then(buildBillboardTextureChain()));
 
         root.then(Commands.literal("waypoint")
                 .then(Commands.argument("bb_wp_name", StringArgumentType.string())
                         .then(Commands.literal("text")
                                 .then(buildWaypointTextChain())
-                                .then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 100.0f))
+                                .then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 1024.0f))
                                         .then(buildWaypointTextChain())))
                         .then(Commands.literal("texture")
                                 .then(buildWaypointTextureChain())
-                                .then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 100.0f))
+                                .then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 1024.0f))
                                         .then(buildWaypointTextureChain())))));
 
         return root;
@@ -560,7 +589,7 @@ public final class JmvMarkerManager {
     private static ArgumentBuilder<CommandSourceStack, ?> buildBillboardTextIdBranch() {
         RequiredArgumentBuilder<CommandSourceStack, String> id = Commands.argument("bb_id", StringArgumentType.word());
         id.then(buildBillboardTextChain());
-        id.then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 100.0f))
+        id.then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 1024.0f))
                 .then(buildBillboardTextChain()));
         return id;
     }
@@ -583,7 +612,7 @@ public final class JmvMarkerManager {
     private static ArgumentBuilder<CommandSourceStack, ?> buildBillboardTextureIdBranch() {
         RequiredArgumentBuilder<CommandSourceStack, String> id = Commands.argument("bb_id", StringArgumentType.word());
         id.then(buildBillboardTextureChain());
-        id.then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 100.0f))
+        id.then(Commands.argument("bb_scale", FloatArgumentType.floatArg(0.01f, 1024.0f))
                 .then(buildBillboardTextureChain()));
         return id;
     }
@@ -622,10 +651,25 @@ public final class JmvMarkerManager {
     }
 
     private static int executeBillboardText(CommandContext<CommandSourceStack> ctx, int ttlSeconds) throws CommandSyntaxException {
-        String id = StringArgumentType.getString(ctx, "bb_id");
+        String id = null;
+        try {
+            id = StringArgumentType.getString(ctx, "bb_id");
+        } catch (IllegalArgumentException ignored) {
+        }
         Vec3 pos = Vec3Argument.getVec3(ctx, "bb_pos");
         Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "bb_players");
         String text = StringArgumentType.getString(ctx, "bb_text");
+        
+        if (id == null) {
+            BlockPos bp = BlockPos.containing(pos);
+            id = String.format(Locale.ROOT, "[%d,%d,%d]", bp.getX(), bp.getY(), bp.getZ());
+            if (text != null) {
+                id += "_" + Integer.toHexString(text.hashCode());
+            }
+        } else {
+            BlockPos bp = BlockPos.containing(pos);
+            id += String.format(Locale.ROOT, "_[%d,%d,%d]", bp.getX(), bp.getY(), bp.getZ());
+        }
 
         float scale = 1.0f;
         try {
@@ -680,13 +724,14 @@ public final class JmvMarkerManager {
                     scale,
                     1.5f,
                     ttlParsed
-            ), false)) {
+            ), true)) {
                 sent++;
             }
         }
 
+        final String finalId = id;
         final int sentFinal = sent;
-        ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard text '" + id + "' to " + sentFinal + " player(s)."), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard text '" + finalId + "' to " + sentFinal + " player(s)."), false);
         return sentFinal;
     }
 
@@ -753,7 +798,7 @@ public final class JmvMarkerManager {
                     scale,
                     1.5f,
                     ttlParsed
-            ), false)) {
+            ), true)) {
                 sent++;
             }
         }
@@ -798,7 +843,7 @@ public final class JmvMarkerManager {
                     scale,
                     1.5f,
                     ttlSeconds
-            ), false)) {
+            ), true)) {
                 sent++;
             }
         }
@@ -809,10 +854,23 @@ public final class JmvMarkerManager {
     }
 
     private static int executeBillboardTexture(CommandContext<CommandSourceStack> ctx, int ttlSeconds) throws CommandSyntaxException {
-        String id = StringArgumentType.getString(ctx, "bb_id");
+        String id = null;
+        try {
+            id = StringArgumentType.getString(ctx, "bb_id");
+        } catch (IllegalArgumentException ignored) {
+        }
         Vec3 pos = Vec3Argument.getVec3(ctx, "bb_pos");
         Collection<ServerPlayer> players = EntityArgument.getPlayers(ctx, "bb_players");
         String texture = StringArgumentType.getString(ctx, "bb_texture");
+        
+        if (id == null) {
+            BlockPos bp = BlockPos.containing(pos);
+            id = String.format(Locale.ROOT, "[%d,%d,%d]", bp.getX(), bp.getY(), bp.getZ());
+            id += "_" + Integer.toHexString(texture.hashCode());
+        } else {
+            BlockPos bp = BlockPos.containing(pos);
+            id += String.format(Locale.ROOT, "_[%d,%d,%d]", bp.getX(), bp.getY(), bp.getZ());
+        }
 
         float scale = 1.0f;
         try {
@@ -839,13 +897,14 @@ public final class JmvMarkerManager {
                     scale,
                     1.5f,
                     ttlSeconds
-            ), false)) {
+            ), true)) {
                 sent++;
             }
         }
 
+        final String finalId = id;
         final int sentFinal = sent;
-        ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard texture '" + id + "' to " + sentFinal + " player(s)."), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("Sent billboard texture '" + finalId + "' to " + sentFinal + " player(s)."), false);
         return sentFinal;
     }
 
@@ -883,29 +942,109 @@ public final class JmvMarkerManager {
         }
 
         try {
-            java.util.regex.Pattern pScore = java.util.regex.Pattern.compile("\\$\\{score:([^}]{1,64})\\}");
+            java.util.regex.Pattern pScore = java.util.regex.Pattern.compile("\\$\\{score:([^}]+)\\}");
             java.util.regex.Matcher mScore = pScore.matcher(out);
             StringBuffer sbScore = new StringBuffer();
-            int replaced = 0;
-            while (mScore.find() && replaced < 32) {
-                String objectiveName = mScore.group(1);
-                String replacement = "0";
-                try {
-                    if (evalSource != null && evalSource.getServer() != null && target != null) {
-                        Scoreboard board = evalSource.getServer().getScoreboard();
-                        Objective obj = board.getObjective(objectiveName);
-                        if (obj != null) {
-                            Score score = board.getOrCreatePlayerScore(target.getScoreboardName(), obj);
-                            replacement = Integer.toString(score.getScore());
-                        }
+            while (mScore.find()) {
+                String content = mScore.group(1).trim();
+                String replacement = "-";
+
+                String objName = content;
+                Entity scoreHolder = target;
+
+                int ofIdx = content.toLowerCase(Locale.ROOT).indexOf(" of ");
+                if (ofIdx > 0) {
+                    objName = content.substring(0, ofIdx).trim();
+                    String selectorStr = content.substring(ofIdx + 4).trim();
+                    try {
+                        EntitySelector selector = EntityArgument.entity().parse(new StringReader(selectorStr));
+                        scoreHolder = selector.findSingleEntity(evalSource);
+                    } catch (Throwable t) {
+                        LOGGER.warn("[jmvwp] Failed to resolve selector '{}': {}", selectorStr, t.getMessage());
+                        scoreHolder = null;
+                        replacement = "";
                     }
-                } catch (Throwable ignored) {
+                }
+
+                if (scoreHolder != null && !objName.isEmpty() && evalSource.getServer() != null) {
+                    try {
+                        Scoreboard board = evalSource.getServer().getScoreboard();
+                        Objective obj = board.getObjective(objName);
+                        if (obj != null) {
+                            Score score = board.getOrCreatePlayerScore(scoreHolder.getScoreboardName(), obj);
+                            int val = score.getScore();
+                            LOGGER.info("[jmvwp] Resolved score for '{}' in obj '{}': {}", scoreHolder.getScoreboardName(), objName, val);
+                            replacement = Integer.toString(val);
+                        } else {
+                            String available = board.getObjectiveNames().stream().limit(10).reduce((a, b) -> a + ", " + b).orElse("none");
+                            LOGGER.warn("[jmvwp] Objective '{}' not found. Available: [{}]", objName, available);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                } else {
                 }
                 mScore.appendReplacement(sbScore, java.util.regex.Matcher.quoteReplacement(replacement));
-                replaced++;
             }
             mScore.appendTail(sbScore);
             out = sbScore.toString();
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            java.util.regex.Pattern pNbt = java.util.regex.Pattern.compile("\\$\\{nbt:([^}]+)\\}");
+            java.util.regex.Matcher mNbt = pNbt.matcher(out);
+            StringBuffer sbNbt = new StringBuffer();
+            while (mNbt.find()) {
+                String content = mNbt.group(1).trim();
+                String replacement = "";
+                try {
+                    StringReader reader = new StringReader(content);
+                    String type = reader.readUnquotedString();
+                    reader.skipWhitespace();
+
+                    Tag found = null;
+                    if ("entity".equalsIgnoreCase(type)) {
+                        EntitySelector selector = EntityArgument.entity().parse(reader);
+                        Entity e = selector.findSingleEntity(evalSource);
+                        reader.skipWhitespace();
+                        NbtPathArgument.NbtPath path = NbtPathArgument.nbtPath().parse(reader);
+                        if (e != null) {
+                            CompoundTag tag = new CompoundTag();
+                            e.saveWithoutId(tag);
+                            List<Tag> tags = path.get(tag);
+                            if (!tags.isEmpty()) found = tags.get(0);
+                        }
+                    } else if ("block".equalsIgnoreCase(type)) {
+                        net.minecraft.commands.arguments.coordinates.Coordinates coord = net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos().parse(reader);
+                        BlockPos pos = coord.getBlockPos(evalSource);
+                        reader.skipWhitespace();
+                        NbtPathArgument.NbtPath path = NbtPathArgument.nbtPath().parse(reader);
+
+                        BlockEntity be = evalSource.getLevel().getBlockEntity(pos);
+                        if (be != null) {
+                            CompoundTag tag = be.saveWithFullMetadata();
+                            List<Tag> tags = path.get(tag);
+                            if (!tags.isEmpty()) found = tags.get(0);
+                        }
+                    } else if ("storage".equalsIgnoreCase(type)) {
+                         ResourceLocation id = ResourceLocationArgument.id().parse(reader);
+                         reader.skipWhitespace();
+                         NbtPathArgument.NbtPath path = NbtPathArgument.nbtPath().parse(reader);
+                         CommandStorage storage = evalSource.getServer().getCommandStorage();
+                         CompoundTag tag = storage.get(id);
+                         List<Tag> tags = path.get(tag);
+                         if (!tags.isEmpty()) found = tags.get(0);
+                    }
+
+                    if (found != null) {
+                        replacement = found.getAsString();
+                    }
+                } catch (Throwable t) {
+                }
+                mNbt.appendReplacement(sbNbt, java.util.regex.Matcher.quoteReplacement(replacement));
+            }
+            mNbt.appendTail(sbNbt);
+            out = sbNbt.toString();
         } catch (Throwable ignored) {
         }
 
@@ -952,6 +1091,12 @@ public final class JmvMarkerManager {
             mEnt.appendTail(sbEnt);
             out = sbEnt.toString();
         } catch (Throwable ignored) {
+        }
+
+
+
+        if (out != null) {
+            out = out.replaceAll("(?i)&([0-9a-fk-or])", "§$1");
         }
 
         if (out.length() > 512) {
@@ -1108,22 +1253,25 @@ public final class JmvMarkerManager {
         payload.x = storedX;
         payload.y = pos.getY();
         payload.z = storedZ;
-        payload.id = buildId(name, pos, dimension);
+        payload.id = buildId(name, pos, dimension, icon);
         payload.icon = icon;
         payload.enable = true;
         payload.type = "Normal";
         payload.origin = origin;
-        Color color = new Color(rgb & 0xFFFFFF);
-        payload.r = color.getRed();
-        payload.g = color.getGreen();
-        payload.b = color.getBlue();
+        
+        int safeRgb = rgb & 0xFFFFFF;
+        payload.color = safeRgb;
+        payload.r = (safeRgb >>> 16) & 0xFF;
+        payload.g = (safeRgb >>> 8) & 0xFF;
+        payload.b = safeRgb & 0xFF;
+        
         payload.persistent = persistent;
         payload.dimensions = Collections.singletonList(dimension);
 
         return GSON.toJson(payload);
     }
 
-    private static String buildId(String name, BlockPos pos, String dimension) {
+    private static String buildId(String name, BlockPos pos, String dimension, String contentHashSource) {
         int storedX = pos.getX();
         int storedZ = pos.getZ();
         if (dimension != null && "minecraft:the_nether".equalsIgnoreCase(dimension)) {
@@ -1131,6 +1279,9 @@ public final class JmvMarkerManager {
             storedZ = storedZ * 8;
         }
         String raw = name + "_" + storedX + "," + pos.getY() + "," + storedZ;
+        if (contentHashSource != null) {
+            raw += "_" + Integer.toHexString(contentHashSource.hashCode());
+        }
         return cssSafe(raw);
     }
 
@@ -1250,6 +1401,7 @@ public final class JmvMarkerManager {
         int r;
         int g;
         int b;
+        Integer color;
         boolean persistent;
         List<String> dimensions;
     }
